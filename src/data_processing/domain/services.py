@@ -409,10 +409,13 @@ class GanttDataProcessor:
             )
 
             # Add hierarchy metadata to the processed task
-            if hasattr(processed_task, "__dict__"):
-                processed_task.__dict__["hierarchy_level"] = htask.level
-                processed_task.__dict__["parent_id"] = htask.parent_id
-                processed_task.__dict__["task_type"] = htask.type.value
+            processed_task.hierarchy_level = htask.level
+            processed_task.parent_task_id = htask.parent_id
+            processed_task.task_type = htask.type.value
+            
+            # Preserve custom color from hierarchical task if available
+            if hasattr(htask, 'color') and htask.color:
+                processed_task.color = htask.color
 
             processed_tasks.append(processed_task)
 

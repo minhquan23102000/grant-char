@@ -1,3 +1,7 @@
+
+[tool.hatch.build.targets.wheel]
+packages = ["src"]
+
 [project]
 name = "gantt-chart-cli"
 version = "1.0.0"
@@ -13,7 +17,7 @@ dependencies = [
 ]
 
 [project.scripts]
-gantt-cli = "main:main"
+gantt-cli = "src.cli.gantt_cli:cli"
 
 [project.optional-dependencies]
 dev = [

@@ -14,12 +14,12 @@ A professional command-line tool that generates Excel Gantt charts from JSON pro
 
 2. **Install dependencies**
    ```bash
-   pip install click loguru pydantic openpyxl
+   uv sync
    ```
 
 3. **Generate your first chart**
    ```bash
-   python main.py generate tests/fixtures/sample_project.gantt
+   uv run gantt-cli generate tests/fixtures/sample_project.gantt
    ```
 
 ## 📊 How to Generate Charts
@@ -28,13 +28,13 @@ A professional command-line tool that generates Excel Gantt charts from JSON pro
 
 ```bash
 # Generate chart with default settings
-python main.py generate your_project.gantt
+uv run gantt-cli generate your_project.gantt
 
 # Custom output file and color scheme
-python main.py generate project.gantt -o my_chart.xlsx -s professional
+uv run gantt-cli generate project.gantt -o my_chart.xlsx -s professional
 
 # With verbose logging
-python main.py generate project.gantt -v
+uv run gantt-cli generate project.gantt -v
 ```
 
 ### Command Options
@@ -59,7 +59,7 @@ python main.py generate project.gantt -v
 Validate your project file before generating:
 
 ```bash
-python main.py validate your_project.gantt
+uv run gantt-cli validate your_project.gantt
 ```
 
 ## 📋 Required Schema Format
@@ -340,4 +340,4 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 
 ---
 
-**Need help?** Run `python main.py --help` for command details or check the [User Guide](docs/user_guide.md) for more examples.
+**Need help?** Run `uv run gantt-cli --help` for command details or check the [User Guide](docs/user_guide.md) for more examples.

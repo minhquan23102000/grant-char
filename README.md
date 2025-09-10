@@ -1,6 +1,6 @@
 # Gantt Chart CLI Tool
 
-A professional command-line tool that generates Excel Gantt charts from JSON project data.
+A professional command-line tool that generates Excel Gantt charts from JSON project data with **hierarchical project structure support** and **half-sprint timeline grouping**.
 
 ## 🚀 Quick Start
 
@@ -43,8 +43,38 @@ uv run gantt-cli generate project.gantt -v
 |--------|-------------|----------|
 | `-o, --output PATH` | Output Excel file path | `input_filename.xlsx` |
 | `-s, --scheme SCHEME` | Color scheme | `default` |
+| `--hierarchy/--no-hierarchy` | Enable hierarchical grouping | `True` |
+| `--timeline-unit UNIT` | Timeline unit (day/week/half-sprint) | `half-sprint` |
+| `--sprint-length WEEKS` | Sprint length in weeks | `2` |
 | `-v, --verbose` | Enable detailed logging | `False` |
 | `--help` | Show help message | - |
+
+### Hierarchical Project Support 🏗️
+
+**NEW!** Generate charts with hierarchical project structure:
+
+```bash
+# Enable hierarchical grouping (default: enabled)
+uv run gantt-cli generate project.gantt --hierarchy
+
+# Use half-sprint timeline for better readability
+uv run gantt-cli generate project.gantt --timeline-unit half-sprint
+
+# Custom sprint length (default: 2 weeks)
+uv run gantt-cli generate project.gantt --sprint-length 3
+
+# Disable hierarchy for flat view
+uv run gantt-cli generate project.gantt --no-hierarchy
+```
+
+#### Hierarchical Features:
+- **3-Level Structure**: Program → Project → Task hierarchy
+- **Collapsible Groups**: Excel groups allow expanding/collapsing sections
+- **Progress Roll-up**: Parent tasks show calculated progress from children  
+- **Half-Sprint Timeline**: Timeline shows weeks instead of daily granularity
+- **Resource Visibility**: Dedicated column clearly shows resource assignments
+- **Dependency Visualization**: Clear indication of task dependencies
+- **Backward Compatible**: Existing flat task lists still work perfectly
 
 ### Available Color Schemes
 
@@ -62,11 +92,70 @@ Validate your project file before generating:
 uv run gantt-cli validate your_project.gantt
 ```
 
-## 📋 Required Schema Format
+## 📋 Schema Format
 
-Create a JSON file with `.gantt` extension following this structure:
+Create a JSON file with `.gantt` extension. Supports both **flat** and **hierarchical** project structures:
 
-### Complete Example
+### 🆕 Hierarchical Structure (Recommended)
+
+```json
+{
+  "metadata": {
+    "name": "Match V4 Platform Enhancement",
+    "description": "Major platform upgrade project",
+    "start_date": "2024-01-01",
+    "end_date": "2024-06-30"
+  },
+  "resources": [
+    {"id": "pm_1", "name": "Project Manager", "role": "PM"},
+    {"id": "dev_1", "name": "Senior Developer", "role": "Developer"}
+  ],
+  "tasks": [
+    {
+      "id": "program_1",
+      "name": "Platform Enhancement Program",
+      "type": "program",
+      "start_date": "2024-01-01",
+      "end_date": "2024-06-30",
+      "level": 0,
+      "assigned_resources": ["pm_1"],
+      "subtasks": [
+        {
+          "id": "project_1_1",
+          "name": "Project 1.1: Vector DB Migration",
+          "type": "project",
+          "start_date": "2024-01-01",
+          "end_date": "2024-03-31",
+          "parent_id": "program_1",
+          "level": 1,
+          "subtasks": [
+            {
+              "id": "phase_1_1_1",
+              "name": "Phase 1: Research & Benchmarking",
+              "type": "task",
+              "start_date": "2024-01-01",
+              "end_date": "2024-01-31",
+              "parent_id": "project_1_1",
+              "level": 2,
+              "assigned_resources": ["dev_1"],
+              "status": "in_progress",
+              "progress_percent": 75
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "timeline_config": {
+    "unit": "half_sprint",
+    "sprint_length_weeks": 2,
+    "start_date": "2024-01-01",
+    "end_date": "2024-06-30"
+  }
+}
+```
+
+### 🔄 Flat Structure (Backward Compatible)
 
 ```json
 {
@@ -149,6 +238,7 @@ Create a JSON file with `.gantt` extension following this structure:
 |-------|------|----------|-------------|----------|
 | `id` | string | ✅ | Unique identifier | `"task_1"` |
 | `name` | string | ✅ | Task name | `"Frontend Development"` |
+| `type` | enum | ❌ | Task type (program/project/task) | `"task"` |
 | `description` | string | ❌ | Detailed description | `"Build user interface"` |
 | `start_date` | date | ✅ | Start date (YYYY-MM-DD) | `"2024-01-08"` |
 | `end_date` | date | ✅ | End date (YYYY-MM-DD) | `"2024-01-15"` |
@@ -157,6 +247,10 @@ Create a JSON file with `.gantt` extension following this structure:
 | `progress_percent` | integer | ❌ | Completion % (0-100) | `75` |
 | `assigned_resources` | array | ❌ | List of resource IDs | `["dev_1", "qa_1"]` |
 | `dependencies` | array | ❌ | List of prerequisite task IDs | `["design_phase"]` |
+| `subtasks` | array | ❌ | **[NEW]** List of child tasks | `[{...}]` |
+| `parent_id` | string | ❌ | **[NEW]** Parent task ID | `"project_1"` |
+| `level` | integer | ❌ | **[NEW]** Hierarchy depth (0=program) | `1` |
+| `color` | string | ❌ | **[NEW]** Custom color code | `"#FF5733"` |
 
 #### 📊 Status Values
 
@@ -173,27 +267,57 @@ Create a JSON file with `.gantt` extension following this structure:
 - `"high"` - High priority (orange)
 - `"critical"` - Critical priority (red)
 
+#### 🏗️ Task Types (Hierarchical)
+
+- `"program"` - Top-level program (level 0)
+- `"project"` - Mid-level project (level 1)
+- `"task"` - Individual task (level 2)
+
+#### ⏰ Timeline Configuration (Optional)
+
+| Field | Type | Required | Description | Example |
+|-------|------|----------|-------------|----------|
+| `unit` | enum | ❌ | Timeline unit | `"half_sprint"` |
+| `sprint_length_weeks` | integer | ❌ | Sprint length in weeks | `2` |
+| `start_date` | date | ✅ | Timeline start date | `"2024-01-01"` |
+| `end_date` | date | ✅ | Timeline end date | `"2024-06-30"` |
+
+**Timeline Units:**
+- `"day"` - Daily granularity (default classic view)
+- `"week"` - Weekly granularity
+- `"half_sprint"` - Half-sprint units (recommended for agile)
+
 ## 📈 Output Features
 
 The generated Excel file includes:
 
 ### 🎨 Visual Elements
+- **Hierarchical task grouping** with collapsible Excel groups
+- **Indented task names** showing hierarchy levels  
+- **Half-sprint timeline headers** for compact, readable charts
 - **Colored task bars** based on status and priority
 - **Progress indicators** showing completion percentage
-- **Timeline headers** with date labels
+- **Dependency lines** connecting related tasks
 - **Critical path highlighting** in red
 - **Professional formatting** with proper fonts and spacing
 
 ### 📋 Data Tables
+- **Hierarchical task structure** with program/project/task levels
+- **Resource assignment column** showing dedicated resource information
 - **Task information** (name, dates, duration, progress, status)
-- **Resource assignments** clearly displayed
-- **Project timeline** overview at the top
+- **Progress roll-up** from child tasks to parents
+- **Half-sprint timeline** overview with compact headers
+- **Excel grouping** for expand/collapse functionality
 - **Freeze panes** to keep headers visible while scrolling
 
 ### 🔍 Smart Features
-- **Automatic dependency resolution** - tasks are scheduled based on dependencies
+- **Hierarchical dependency resolution** - supports dependencies across hierarchy levels
+- **Automatic parent date calculation** - parent dates computed from child ranges
+- **Progress roll-up calculation** - parent progress calculated from child tasks
+- **Half-sprint timeline grouping** - converts daily timeline to weekly groupings
 - **Critical path calculation** - identifies the longest path through the project
 - **Resource utilization tracking** - shows resource workload percentages
+- **Backward compatibility** - flat task structures work seamlessly
 - **Overdue task detection** - highlights tasks past their end date
 
 ## 🛠️ Examples
@@ -221,6 +345,78 @@ The generated Excel file includes:
       "dependencies": ["task1"]
     }
   ]
+}
+```
+
+### Hierarchical Enterprise Project
+
+```json
+{
+  "metadata": {
+    "name": "Enterprise Platform Migration",
+    "start_date": "2024-01-01",
+    "end_date": "2024-12-31"
+  },
+  "resources": [
+    {"id": "pm", "name": "Program Manager", "role": "PM"},
+    {"id": "arch", "name": "Solution Architect", "role": "Architect"},
+    {"id": "dev_lead", "name": "Development Lead", "role": "Lead"}
+  ],
+  "tasks": [
+    {
+      "id": "migration_program",
+      "name": "Platform Migration Program",
+      "type": "program",
+      "start_date": "2024-01-01",
+      "end_date": "2024-12-31",
+      "level": 0,
+      "assigned_resources": ["pm"],
+      "subtasks": [
+        {
+          "id": "planning_project",
+          "name": "Project 1: Migration Planning",
+          "type": "project",
+          "start_date": "2024-01-01",
+          "end_date": "2024-03-31",
+          "parent_id": "migration_program",
+          "level": 1,
+          "subtasks": [
+            {
+              "id": "architecture_design",
+              "name": "Task 1.1: Architecture Design",
+              "type": "task",
+              "start_date": "2024-01-01",
+              "end_date": "2024-02-15",
+              "parent_id": "planning_project",
+              "level": 2,
+              "assigned_resources": ["arch"],
+              "status": "completed",
+              "progress_percent": 100
+            },
+            {
+              "id": "team_setup",
+              "name": "Task 1.2: Team Setup",
+              "type": "task",
+              "start_date": "2024-02-16",
+              "end_date": "2024-03-31",
+              "parent_id": "planning_project",
+              "level": 2,
+              "assigned_resources": ["dev_lead"],
+              "dependencies": ["architecture_design"],
+              "status": "in_progress",
+              "progress_percent": 60
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "timeline_config": {
+    "unit": "half_sprint",
+    "sprint_length_weeks": 2,
+    "start_date": "2024-01-01",
+    "end_date": "2024-12-31"
+  }
 }
 ```
 
@@ -329,10 +525,10 @@ The generated Excel file includes:
 
 Built with **Hexagonal Architecture** and **Domain-Driven Design**:
 
-- **DataProcessing**: JSON parsing, validation, dependency resolution
-- **ChartGeneration**: Layout calculation, visual elements, color schemes  
-- **FileExport**: Excel generation with professional formatting
-- **CLI**: User-friendly command-line interface
+- **DataProcessing**: Hierarchical JSON parsing, timeline calculation, dependency resolution
+- **ChartGeneration**: Hierarchical layout algorithms, dependency visualization, half-sprint grouping
+- **FileExport**: Excel generation with collapsible groups, indentation, and professional formatting
+- **CLI**: User-friendly command-line interface with hierarchical options
 
 ## 📄 License
 

@@ -19,7 +19,7 @@ The Gantt Chart CLI Tool is a command-line application that generates Excel-form
 2. Clone the repository
 3. Install dependencies:
    ```bash
-   pip install -r requirements.txt
+   uv sync
    ```
 
 ## Usage
@@ -27,7 +27,7 @@ The Gantt Chart CLI Tool is a command-line application that generates Excel-form
 ### Generate Gantt Chart
 
 ```bash
-python main.py generate input_file.gantt [options]
+uv run gantt-cli generate input_file.gantt [options]
 ```
 
 **Options:**
@@ -38,13 +38,13 @@ python main.py generate input_file.gantt [options]
 
 **Example:**
 ```bash
-python main.py generate project.gantt -o project_chart.xlsx -s professional -v
+uv run gantt-cli generate project.gantt -o project_chart.xlsx -s professional -v
 ```
 
 ### Validate Input File
 
 ```bash
-python main.py validate input_file.gantt
+uv run gantt-cli validate input_file.gantt
 ```
 
 Validates the input file without generating output, reporting any errors or warnings.
@@ -139,17 +139,17 @@ The generated Excel file includes:
 
 ### Basic Usage
 ```bash
-python main.py generate sample_project.gantt
+uv run gantt-cli generate sample_project.gantt
 ```
 
 ### With Custom Output and Color Scheme
 ```bash
-python main.py generate project.gantt -o charts/project.xlsx -s colorblind_friendly
+uv run gantt-cli generate project.gantt -o charts/project.xlsx -s colorblind_friendly
 ```
 
 ### Validation Only
 ```bash
-python main.py validate project.gantt
+uv run gantt-cli validate project.gantt
 ```
 
 ## Troubleshooting
@@ -178,9 +178,9 @@ python main.py validate project.gantt
 Use the `--help` flag with any command for detailed usage information:
 
 ```bash
-python main.py --help
-python main.py generate --help
-python main.py validate --help
+uv run gantt-cli --help
+uv run gantt-cli generate --help
+uv run gantt-cli validate --help
 ```
 
 ## Architecture

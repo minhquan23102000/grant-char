@@ -9,7 +9,8 @@ import pytest
 from datetime import date, timedelta
 from unittest.mock import Mock
 
-from src.contracts import GanttData, ProjectMetadata, Task, Resource, TaskStatus, TaskPriority
+from src.contracts import GanttData, ProjectMetadata, Resource, TaskStatus, TaskPriority
+from src.contracts.gantt_schema import HierarchicalTask, TaskType
 from src.data_processing.domain.entities import ProcessedTask, ProcessedResource, Timeline
 from src.data_processing.domain.services import (
     TaskDependencyResolver,
@@ -316,9 +317,10 @@ class TestGanttDataProcessor:
         ]
         
         tasks = [
-            Task(
+            HierarchicalTask(
                 id="task_1",
                 name="Development Task",
+                type=TaskType.TASK,
                 start_date=date(2024, 1, 1),
                 end_date=date(2024, 1, 10),
                 status=TaskStatus.NOT_STARTED,
@@ -326,9 +328,10 @@ class TestGanttDataProcessor:
                 assigned_resources=["dev_1"],
                 dependencies=[]
             ),
-            Task(
+            HierarchicalTask(
                 id="task_2",
                 name="Testing Task",
+                type=TaskType.TASK,
                 start_date=date(2024, 1, 11),
                 end_date=date(2024, 1, 15),
                 status=TaskStatus.NOT_STARTED,

@@ -11,7 +11,8 @@ from collections import defaultdict, deque
 
 from loguru import logger
 
-from ...contracts import GanttData, Task, Resource
+from ...contracts import GanttData, Task, Resource, HierarchicalTask
+from ..adapters.hierarchical_flattener import flatten_hierarchical_tasks, convert_hierarchical_to_flat_tasks
 from .entities import ProcessedTask, ProcessedResource, Timeline
 
 
@@ -315,8 +316,15 @@ class GanttDataProcessor:
             end_date=project_end_date
         )
         
-        # Convert tasks to processed tasks
-        processed_tasks = self._convert_tasks_to_processed(gantt_data.tasks)
+        # Handle hierarchical vs flat tasks
+        if gantt_data.tasks and hasattr(gantt_data.tasks[0], 'subtasks'):
+            # Hierarchical tasks - flatten while preserving hierarchy metadata
+            flattened_hierarchical = flatten_hierarchical_tasks(gantt_data.tasks)
+            processed_tasks = self._convert_hierarchical_tasks_to_processed(flattened_hierarchical)
+        else:
+            # Flat tasks - convert normally 
+            flat_tasks = convert_hierarchical_to_flat_tasks(gantt_data.tasks)
+            processed_tasks = self._convert_tasks_to_processed(flat_tasks)
         
         # Resolve dependencies and calculate effective dates
         processed_tasks = self.dependency_resolver.resolve_dependencies(processed_tasks)
@@ -373,6 +381,38 @@ class GanttDataProcessor:
                 assigned_resources=task.assigned_resources.copy(),
                 dependencies=task.dependencies.copy()
             )
+            
+            processed_tasks.append(processed_task)
+        
+        return processed_tasks
+    
+    def _convert_hierarchical_tasks_to_processed(self, hierarchical_tasks: list[HierarchicalTask]) -> list[ProcessedTask]:
+        """Convert hierarchical Task objects to ProcessedTask entities while preserving hierarchy."""
+        processed_tasks = []
+        
+        for htask in hierarchical_tasks:
+            timeline = Timeline(
+                start_date=htask.start_date,
+                end_date=htask.end_date
+            )
+            
+            processed_task = ProcessedTask(
+                id=htask.id,
+                name=htask.name,
+                description=htask.description,
+                timeline=timeline,
+                status=htask.status.value,
+                priority=htask.priority.value,
+                progress_percent=htask.progress_percent,
+                assigned_resources=htask.assigned_resources.copy(),
+                dependencies=htask.dependencies.copy()
+            )
+            
+            # Add hierarchy metadata to the processed task
+            if hasattr(processed_task, '__dict__'):
+                processed_task.__dict__['hierarchy_level'] = htask.level
+                processed_task.__dict__['parent_id'] = htask.parent_id
+                processed_task.__dict__['task_type'] = htask.type.value
             
             processed_tasks.append(processed_task)
         

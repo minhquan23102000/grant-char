@@ -1,6 +1,6 @@
 name: "gantt-chart-cli"
-description: "CLI Python tool for generating Excel Gantt charts from JSON data"
-version: "1.0.0"
+description: "CLI Python tool for generating hierarchical Excel Gantt charts with half-sprint timeline support"
+version: "1.1.0"
 
 contexts:
   - name: "CLI"
@@ -10,17 +10,17 @@ contexts:
     
   - name: "DataProcessing" 
     path: "src/data_processing"
-    description: "JSON parsing, validation, and data transformation"
+    description: "Hierarchical JSON parsing, timeline calculation, dependency resolution, and data transformation"
     dependencies: []
     
   - name: "ChartGeneration"
     path: "src/chart_generation" 
-    description: "Visual Gantt chart creation and layout"
+    description: "Hierarchical visual layout, dependency visualization, and half-sprint timeline rendering"
     dependencies: ["DataProcessing"]
     
   - name: "FileExport"
     path: "src/file_export"
-    description: "Excel file generation and formatting"
+    description: "Excel generation with collapsible groups, indentation, half-sprint headers, and hierarchical formatting"
     dependencies: ["DataProcessing", "ChartGeneration"]
 
 artifact_locations:

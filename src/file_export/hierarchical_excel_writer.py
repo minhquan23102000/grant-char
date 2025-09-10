@@ -92,7 +92,7 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
         # Write chart components
         self._write_chart_headers(ws, project_name, project_timeline)
         self._write_hierarchical_task_rows_with_tasks(
-            ws, tasks, hierarchical_layout, project_timeline
+            ws, tasks, resources, hierarchical_layout, project_timeline
         )
         self._apply_hierarchical_formatting(ws, hierarchical_layout)
 
@@ -216,26 +216,54 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
         self,
         worksheet: Worksheet,
         tasks: List[ProcessedTask],
+        resources: List[ProcessedResource],
         layout: HierarchicalLayout,
         project_timeline: Timeline,
     ) -> None:
-        """Write task rows with hierarchical formatting using original task data."""
+        """Write task rows with hierarchical formatting using original task data.
+
+        Only leaf tasks (level >= 2) are rendered in the Task Name column (C).
+        Project (level 1) and Program (level 0) are shown via merged cells in
+        columns A and B respectively.
+        """
         start_row = 5  # Start after headers
 
-        # Sort tasks by hierarchy
-        sorted_tasks = self._sort_tasks_by_hierarchy(tasks)
+        # Prepare resource lookup for role/name mapping
+        resource_map = {r.id: r for r in resources}
 
-        # Write data for each task
-        for i, task in enumerate(sorted_tasks):
+        # Sort tasks by hierarchy and filter to leaf tasks (level >= 2)
+        sorted_tasks = self._sort_tasks_by_hierarchy(tasks)
+        leaf_tasks = [t for t in sorted_tasks if getattr(t, "hierarchy_level", 0) >= 2]
+
+        # Helper to find ancestor by target level
+        def get_ancestor(task: ProcessedTask, level: int) -> Optional[ProcessedTask]:
+            if getattr(task, "hierarchy_level", 0) <= level:
+                return task if getattr(task, "hierarchy_level", 0) == level else None
+            parent_id = getattr(task, "parent_task_id", None)
+            current_parent = next((p for p in sorted_tasks if p.id == parent_id), None)
+            while (
+                current_parent is not None
+                and getattr(current_parent, "hierarchy_level", 0) > level
+            ):
+                parent_id = current_parent.parent_task_id
+                current_parent = next(
+                    (p for p in sorted_tasks if p.id == parent_id), None
+                )
+            if (
+                current_parent is not None
+                and getattr(current_parent, "hierarchy_level", 0) == level
+            ):
+                return current_parent
+            return None
+
+        # Write data rows for leaf tasks only
+        for i, task in enumerate(leaf_tasks):
             row_num = start_row + i
 
-            # Task data columns C through I (task name in column C)
-            indented_name = self._calculate_indented_task_name(
-                task.name, task.hierarchy_level
-            )
-            worksheet.cell(
-                row=row_num, column=3, value=indented_name
-            )  # Task Name (Column C)
+            # Column C: Task Name (no project/phase rows here)
+            worksheet.cell(row=row_num, column=3, value=task.name)
+
+            # Columns D..I: Data fields
             worksheet.cell(
                 row=row_num, column=4, value=task.timeline.start_date
             )  # Start Date
@@ -251,21 +279,35 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
             worksheet.cell(
                 row=row_num, column=8, value=task.status.replace("_", " ").title()
             )  # Status
+
+            # Column I: Assigned Resources (show roles if available else names)
+            roles_or_names = []
+            for rid in getattr(task, "assigned_resources", []):
+                res = resource_map.get(rid)
+                if res is None:
+                    roles_or_names.append(rid)
+                else:
+                    roles_or_names.append(res.role or res.name)
             worksheet.cell(
-                row=row_num, column=9, value=", ".join(task.assigned_resources)
-            )  # Resources
+                row=row_num, column=9, value=", ".join([r for r in roles_or_names if r])
+            )
 
-        # Draw timeline bars starting from column J
-        self._write_timeline_bars(worksheet, sorted_tasks, project_timeline)
+        # Draw timeline bars for leaf tasks only
+        self._write_timeline_bars(worksheet, leaf_tasks, project_timeline)
 
-        # Create merged cells for Project and Phase columns
-        self._create_hierarchical_merged_cells(worksheet, sorted_tasks)
+        # Write Project (A) and Phase (B) labels on every task row (no merges)
+        self._write_project_phase_labels(
+            worksheet=worksheet,
+            leaf_tasks=leaf_tasks,
+            all_tasks=sorted_tasks,
+            start_row=start_row,
+        )
 
-        # Apply hierarchical formatting
-        self._apply_hierarchical_task_formatting(worksheet, sorted_tasks, layout)
+        # Apply hierarchical formatting to the rows we actually wrote
+        self._apply_hierarchical_task_formatting(worksheet, leaf_tasks, layout)
 
         logger.debug(
-            f"Wrote {len(sorted_tasks)} hierarchical task rows with complete data"
+            f"Wrote {len(leaf_tasks)} hierarchical task rows with complete data"
         )
 
     def _write_hierarchical_task_rows(
@@ -423,38 +465,55 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
 
         logger.debug(f"Drew timeline bars for {len(tasks)} tasks")
 
-    def _create_hierarchical_merged_cells(
-        self, worksheet: Worksheet, sorted_tasks: List[ProcessedTask]
+    def _write_project_phase_labels(
+        self,
+        worksheet: Worksheet,
+        leaf_tasks: List[ProcessedTask],
+        all_tasks: List[ProcessedTask],
+        start_row: int,
     ) -> None:
-        """Create merged cells for Project and Phase columns."""
-        current_row = 5
+        """Write Project (A) and Phase (B) labels on every leaf task row (no merges)."""
+        if not leaf_tasks:
+            return
 
-        for task in sorted_tasks:
-            if task.hierarchy_level == 0:  # Program
-                # Calculate program span (how many rows this program spans)
-                program_span = self._calculate_hierarchy_span(task, sorted_tasks)
-                if program_span > 1:
-                    worksheet.merge_cells(
-                        f"A{current_row}:A{current_row + program_span - 1}"
-                    )
-                worksheet.cell(
-                    row=current_row, column=1, value=task.name
-                )  # Project column
+        by_id: dict[str, ProcessedTask] = {t.id: t for t in all_tasks}
 
-            elif task.hierarchy_level == 1:  # Project
-                # Calculate project span
-                project_span = self._calculate_hierarchy_span(task, sorted_tasks)
-                if project_span > 1:
-                    worksheet.merge_cells(
-                        f"B{current_row}:B{current_row + project_span - 1}"
-                    )
-                worksheet.cell(
-                    row=current_row, column=2, value=task.name
-                )  # Phase column
+        def ancestor(task: ProcessedTask, level: int) -> Optional[ProcessedTask]:
+            cur = task
+            while cur is not None and getattr(cur, "hierarchy_level", 0) > level:
+                pid = getattr(cur, "parent_task_id", None)
+                cur = by_id.get(pid) if pid else None
+            return (
+                cur
+                if (cur is not None and getattr(cur, "hierarchy_level", 0) == level)
+                else None
+            )
 
-            current_row += 1
+        for i, task in enumerate(leaf_tasks):
+            row = start_row + i
+            prog = ancestor(task, 0)
+            proj = ancestor(task, 1)
+            worksheet.cell(row=row, column=1, value=(prog.name if prog else ""))
+            worksheet.cell(row=row, column=2, value=(proj.name if proj else ""))
 
-        logger.debug("Created hierarchical merged cells")
+        # Optional: keep outline levels for collapsible groups
+        try:
+            i = 0
+            while i < len(leaf_tasks):
+                proj_anc = ancestor(leaf_tasks[i], 1)
+                j = i
+                while (
+                    j + 1 < len(leaf_tasks)
+                    and ancestor(leaf_tasks[j + 1], 1) == proj_anc
+                ):
+                    j += 1
+                top = start_row + i
+                bottom = start_row + j
+                for row_idx in range(top, bottom + 1):
+                    worksheet.row_dimensions[row_idx].outline_level = 1
+                i = j + 1
+        except Exception as e:
+            logger.warning(f"Failed to assign outline levels: {e}")
 
     def _calculate_hierarchy_span(
         self, parent_task: ProcessedTask, all_tasks: List[ProcessedTask]

@@ -607,12 +607,15 @@ class TestHierarchicalExcelWriterBugFixes:
             wb = openpyxl.load_workbook(temp_path)
             ws = wb.active
 
-            # Tasks should be in hierarchical order: Program > Project > Task
-            # NOT in timeline order: Early Task (Jan 5) > Project (Jan 15) > Program (Jan 20)
-            # Task names are in column C, not A
-            assert "Program Alpha" in str(ws["C5"].value)  # First row
-            assert "Project Beta" in str(ws["C6"].value)  # Second row
-            assert "Early Task" in str(ws["C7"].value)  # Third row
+            # With leaf-only rendering:
+            # Row 5 (first leaf task) should belong to Program Alpha / Project Beta and contain Early Task
+            assert (
+                ws["A5"].value == "Program Alpha"
+            )  # Program label at top of merged range
+            assert (
+                ws["B5"].value == "Project Beta"
+            )  # Project label at top of merged range
+            assert ws["C5"].value == "Early Task"  # Leaf task name shown in column C
 
         finally:
             if temp_path.exists():
@@ -757,21 +760,27 @@ class TestHierarchicalExcelWriterBugFixes:
             wb = openpyxl.load_workbook(temp_path)
             ws = wb.active
 
-            # Check that Project column (A) has Program name merged across all 4 rows
-            program_cell = ws["A5"]  # First row of tasks
+            # Check that Project column (A) has Program name repeated on each row
+            program_cell_1 = ws["A5"]  # First task row
+            program_cell_2 = ws["A6"]  # Second task row
+            assert program_cell_1.value == "Program One"  # Program name on first row
             assert (
-                program_cell.value == "Program One"
-            )  # FAILS - no program data in column A
+                program_cell_2.value == "Program One"
+            )  # Program name repeated on second row
 
-            # Check that Phase column (B) has Project name merged across task rows
-            project_cell = ws["B6"]  # Second row (first project task)
+            # Check that Phase column (B) has Project name repeated on each row
+            project_cell_1 = ws["B5"]  # First task row
+            project_cell_2 = ws["B6"]  # Second task row
+            assert project_cell_1.value == "Project Alpha"  # Project name on first row
             assert (
-                project_cell.value == "Project Alpha"
-            )  # FAILS - no project data in column B
+                project_cell_2.value == "Project Alpha"
+            )  # Project name repeated on second row
 
-            # Check for merged cell ranges (this will fail as no merging is implemented)
+            # Should not have merged cells anymore (using repeated labels)
             merged_ranges = list(ws.merged_cells.ranges)
-            assert len(merged_ranges) > 0  # FAILS - no merged cells created
+            assert (
+                len(merged_ranges) == 0
+            )  # No merged cells with repeated label approach
 
         finally:
             if temp_path.exists():

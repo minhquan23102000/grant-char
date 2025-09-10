@@ -51,6 +51,16 @@ logger.add(
     help="Enable hierarchical grouping (default: enabled)",
 )
 @click.option(
+    "--sort/--no-sort",
+    default=True,
+    help="Enable task sorting by hierarchy (default: enabled)",
+)
+@click.option(
+    "--merge-cells/--no-merge-cells",
+    default=False,
+    help="Enable merged cells for Project/Phase columns (default: disabled)",
+)
+@click.option(
     "--timeline-unit",
     type=click.Choice(["day", "week", "half-sprint"]),
     default="half-sprint",
@@ -66,6 +76,8 @@ def generate_gantt(
     output: Optional[Path],
     scheme: str,
     hierarchy: bool,
+    sort: bool,
+    merge_cells: bool,
     timeline_unit: str,
     sprint_length: int,
     verbose: bool,
@@ -102,6 +114,9 @@ def generate_gantt(
             f"📈 Generating {'hierarchical' if hierarchy else 'flat'} Gantt chart"
         )
         click.echo(
+            f"🧭 Sorting: {'enabled' if sort else 'disabled'} | Merged cells: {'enabled' if merge_cells else 'disabled'}"
+        )
+        click.echo(
             f"🎨 Using {scheme} color scheme with {timeline_unit} timeline units"
         )
         if timeline_unit == "half-sprint":
@@ -126,9 +141,16 @@ def generate_gantt(
                 color_scheme=color_scheme,
                 enable_excel_groups=True,
                 indentation_character="  ",
+                disable_sorting=not sort,
+                enable_merged_cells=merge_cells,
+                timeline_unit=timeline_unit,
+                sprint_length_weeks=sprint_length,
             )
         else:
-            writer = ExcelGanttWriter(color_scheme=color_scheme)
+            writer = ExcelGanttWriter(
+                color_scheme=color_scheme,
+                timeline_unit=timeline_unit
+            )
 
         writer.write_gantt_chart(
             tasks=processed_tasks,

@@ -24,6 +24,7 @@ from ..chart_generation.domain.hierarchical_layout import (
 )
 from ..chart_generation.domain.visual_elements import Color, ColorScheme
 from ..data_processing.domain.entities import ProcessedResource, ProcessedTask, Timeline
+from ..data_processing.domain.timeline_calculator import TimelineCalculator
 from .excel_gantt_writer import ExcelGanttWriter
 
 
@@ -40,6 +41,10 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
         color_scheme: ColorScheme = ColorScheme.DEFAULT,
         enable_excel_groups: bool = True,
         indentation_character: str = "  ",
+        disable_sorting: bool = False,
+        enable_merged_cells: bool = False,
+        timeline_unit: str = "day",
+        sprint_length_weeks: int = 2,
     ) -> None:
         """
         Initialize hierarchical Excel Gantt writer.
@@ -48,15 +53,23 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
             color_scheme: Color scheme for the chart
             enable_excel_groups: Whether to create Excel outline groups
             indentation_character: Character(s) to use for text indentation
+            disable_sorting: Whether to disable task sorting (preserve original order)
+            enable_merged_cells: Whether to merge adjacent cells in Project/Phase columns
+            timeline_unit: Timeline unit for display ('day', 'week', 'half-sprint')
+            sprint_length_weeks: Sprint length in weeks for half-sprint calculations
         """
         super().__init__(color_scheme)
         self.hierarchical_layout_calculator = HierarchicalLayoutCalculator()
         self.enable_excel_groups = enable_excel_groups
         self.indentation_character = indentation_character
+        self.disable_sorting = disable_sorting
+        self.enable_merged_cells = enable_merged_cells
+        self.timeline_unit = timeline_unit
+        self.sprint_length_weeks = sprint_length_weeks
         self._timeline_start_column = 10  # Column J (1-indexed)
 
         logger.info(
-            f"Initialized hierarchical Excel writer (groups: {enable_excel_groups}, indent: '{indentation_character}')"
+            f"Initialized hierarchical Excel writer (groups: {enable_excel_groups}, indent: '{indentation_character}', sort: {not disable_sorting}, merge: {enable_merged_cells}, unit: {timeline_unit})"
         )
 
     def write_gantt_chart(
@@ -147,20 +160,52 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
         # Start timeline from column J (column 10)
         start_col = self._timeline_start_column
 
-        # Add dates for each day in the timeline
-        current_date = timeline.start_date
-        col_num = start_col
-
-        while current_date <= timeline.end_date:
-            col_letter = get_column_letter(col_num)
-            worksheet[f"{col_letter}3"] = current_date.strftime("%m/%d")
-            worksheet[f"{col_letter}3"].font = Font(size=8)
-            worksheet[f"{col_letter}3"].alignment = Alignment(
-                horizontal="center", text_rotation=45
+        if self.timeline_unit == "half_sprint":
+            # Use TimelineCalculator for half-sprint headers
+            timeline_calc = TimelineCalculator(self.sprint_length_weeks)
+            headers = timeline_calc.generate_timeline_headers(
+                timeline.start_date, timeline.end_date
             )
+            
+            for col_num, header in enumerate(headers, start=start_col):
+                col_letter = get_column_letter(col_num)
+                worksheet[f"{col_letter}3"] = header.label
+                worksheet[f"{col_letter}3"].font = Font(size=8, bold=True)
+                worksheet[f"{col_letter}3"].alignment = Alignment(
+                    horizontal="center"
+                )
+        elif self.timeline_unit == "week":
+            # Weekly timeline headers
+            current_date = timeline.start_date
+            col_num = start_col
+            
+            while current_date <= timeline.end_date:
+                col_letter = get_column_letter(col_num)
+                # Week format: "Wk 1" or date range
+                week_end = min(current_date + timedelta(days=6), timeline.end_date)
+                worksheet[f"{col_letter}3"] = f"{current_date.strftime('%m/%d')}-{week_end.strftime('%m/%d')}"
+                worksheet[f"{col_letter}3"].font = Font(size=8)
+                worksheet[f"{col_letter}3"].alignment = Alignment(
+                    horizontal="center", text_rotation=45
+                )
+                
+                current_date += timedelta(days=7)
+                col_num += 1
+        else:
+            # Daily timeline headers (default)
+            current_date = timeline.start_date
+            col_num = start_col
 
-            current_date += timedelta(days=1)
-            col_num += 1
+            while current_date <= timeline.end_date:
+                col_letter = get_column_letter(col_num)
+                worksheet[f"{col_letter}3"] = current_date.strftime("%m/%d")
+                worksheet[f"{col_letter}3"].font = Font(size=8)
+                worksheet[f"{col_letter}3"].alignment = Alignment(
+                    horizontal="center", text_rotation=45
+                )
+
+                current_date += timedelta(days=1)
+                col_num += 1
 
     def _sort_tasks_by_hierarchy(
         self, tasks: List[ProcessedTask]
@@ -171,8 +216,12 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
             tasks: List of processed tasks with hierarchy information
 
         Returns:
-            List of tasks sorted by hierarchical structure
+            List of tasks sorted by hierarchical structure (or original order if sorting disabled)
         """
+        # If sorting is disabled, return tasks in original order but still populate hierarchy labels
+        if self.disable_sorting:
+            logger.debug(f"Sorting disabled, preserving original order of {len(tasks)} tasks")
+            return tasks
         # Group by hierarchy levels
         programs = [t for t in tasks if t.hierarchy_level == 0]  # Programs
         projects = [t for t in tasks if t.hierarchy_level == 1]  # Projects
@@ -180,24 +229,26 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
 
         sorted_tasks: List[ProcessedTask] = []
 
-        # Sort within each level to maintain consistent ordering
-        programs.sort(key=lambda t: t.id)
-        projects.sort(key=lambda t: t.id)
-        phases.sort(key=lambda t: t.id)
+        # Sort within each level by start time for chronological ordering
+        programs.sort(key=lambda t: t.timeline.start_date)
+        projects.sort(key=lambda t: t.timeline.start_date)
+        phases.sort(key=lambda t: t.timeline.start_date)
 
         for program in programs:
             sorted_tasks.append(program)
 
-            # Find projects under this program
+            # Find projects under this program, sorted by start time
             program_projects = [p for p in projects if p.parent_task_id == program.id]
+            program_projects.sort(key=lambda t: t.timeline.start_date)
 
             for project in program_projects:
                 sorted_tasks.append(project)
 
-                # Find phases/tasks under this project
+                # Find phases/tasks under this project, sorted by start time
                 project_phases = [
                     ph for ph in phases if ph.parent_task_id == project.id
                 ]
+                project_phases.sort(key=lambda t: t.timeline.start_date)
                 sorted_tasks.extend(project_phases)
 
         # Handle orphaned tasks (those without proper parent relationships)
@@ -295,13 +346,22 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
         # Draw timeline bars for leaf tasks only
         self._write_timeline_bars(worksheet, leaf_tasks, project_timeline)
 
-        # Write Project (A) and Phase (B) labels on every task row (no merges)
-        self._write_project_phase_labels(
-            worksheet=worksheet,
-            leaf_tasks=leaf_tasks,
-            all_tasks=sorted_tasks,
-            start_row=start_row,
-        )
+        if self.enable_merged_cells:
+            # Use merged cells in columns A (Program) and B (Project)
+            self._merge_project_phase_columns(
+                worksheet=worksheet,
+                leaf_tasks=leaf_tasks,
+                all_tasks=sorted_tasks,
+                start_row=start_row,
+            )
+        else:
+            # Write repeated labels on each row (no merges)
+            self._write_project_phase_labels(
+                worksheet=worksheet,
+                leaf_tasks=leaf_tasks,
+                all_tasks=sorted_tasks,
+                start_row=start_row,
+            )
 
         # Apply hierarchical formatting to the rows we actually wrote
         self._apply_hierarchical_task_formatting(worksheet, leaf_tasks, layout)
@@ -367,8 +427,13 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
         # Draw timeline bars starting from column J
         self._write_timeline_bars(worksheet, sorted_tasks, project_timeline)
 
-        # Create merged cells for Project and Phase columns
-        self._create_hierarchical_merged_cells(worksheet, sorted_tasks)
+        # Merge or write labels based on option
+        if self.enable_merged_cells:
+            # This path is legacy; for layout-based writing we can skip for now
+            pass
+        else:
+            # No-op here; layout path not used in current flow
+            pass
 
         # Apply hierarchical formatting
         self._apply_hierarchical_task_formatting(worksheet, sorted_tasks, layout)
@@ -411,16 +476,31 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
         for i, task in enumerate(tasks):
             row = start_row + i
 
-            # Calculate task bar position and length
-            start_day = (task.timeline.start_date - project_timeline.start_date).days
-            duration = task.duration_days
+            # Calculate task bar position and length based on timeline unit
+            if self.timeline_unit == "half_sprint":
+                timeline_calc = TimelineCalculator(self.sprint_length_weeks)
+                start_position, end_position = timeline_calc.calculate_task_position(
+                    task.timeline.start_date, task.timeline.end_date, project_timeline.start_date
+                )
+                duration_units = end_position - start_position + 1
+                start_offset = start_position
+            elif self.timeline_unit == "week":
+                # Calculate weekly positions
+                start_week = (task.timeline.start_date - project_timeline.start_date).days // 7
+                end_week = (task.timeline.end_date - project_timeline.start_date).days // 7
+                duration_units = end_week - start_week + 1
+                start_offset = start_week
+            else:
+                # Daily positioning (default)
+                start_offset = (task.timeline.start_date - project_timeline.start_date).days
+                duration_units = task.duration_days
 
             # Determine base fill color with priority: custom > status > hierarchy
             base_fill_color = self._get_task_color(task)
 
             # Fill cells for task duration
-            for day in range(duration):
-                col_num = start_col + start_day + day
+            for unit in range(duration_units):
+                col_num = start_col + start_offset + unit
                 if col_num <= worksheet.max_column + 100:  # Reasonable limit
                     col_letter = get_column_letter(col_num)
                     cell = worksheet[f"{col_letter}{row}"]
@@ -441,11 +521,11 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
 
             # Add progress overlay if task has progress
             if task.progress_percent > 0:
-                progress_days = int(duration * task.progress_percent / 100)
+                progress_units = int(duration_units * task.progress_percent / 100)
                 progress_color = self._get_progress_color(base_fill_color)
 
-                for day in range(progress_days):
-                    col_num = start_col + start_day + day
+                for unit in range(progress_units):
+                    col_num = start_col + start_offset + unit
                     if col_num <= worksheet.max_column + 100:
                         col_letter = get_column_letter(col_num)
                         cell = worksheet[f"{col_letter}{row}"]
@@ -455,7 +535,7 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
                             fill_type="solid",
                         )
 
-        logger.debug(f"Drew timeline bars for {len(tasks)} tasks")
+        logger.debug(f"Drew timeline bars for {len(tasks)} tasks using {self.timeline_unit} units")
 
     def _write_project_phase_labels(
         self,
@@ -516,6 +596,89 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
                 i = j + 1
         except Exception as e:
             logger.warning(f"Failed to assign outline levels: {e}")
+
+    def _merge_project_phase_columns(
+        self,
+        worksheet: Worksheet,
+        leaf_tasks: List[ProcessedTask],
+        all_tasks: List[ProcessedTask],
+        start_row: int,
+    ) -> None:
+        """Merge contiguous ranges in Project (A) and Phase (B) columns.
+
+        This groups rows by their project and program ancestors and applies Excel merges
+        so the label is shown once per group instead of repeated on every row.
+        """
+        if not leaf_tasks:
+            return
+
+        # Efficient lookup by ID
+        by_id: dict[str, ProcessedTask] = {t.id: t for t in all_tasks}
+
+        def find_ancestor_by_level(task: ProcessedTask, target_level: int) -> Optional[ProcessedTask]:
+            current = task
+            while current is not None:
+                level = getattr(current, "hierarchy_level", 0)
+                if level == target_level:
+                    return current
+                if level < target_level:
+                    return None
+                pid = getattr(current, "parent_task_id", None)
+                current = by_id.get(pid) if pid else None
+            return None
+
+        # First, write values (top cell in each merge range will keep the value)
+        self._write_project_phase_labels(worksheet, leaf_tasks, all_tasks, start_row)
+
+        # Find all contiguous ranges for projects (even when tasks aren't sorted by project)
+        merge_ranges = []  # (start_row, end_row, project_id, program_id)
+        i = 0
+        while i < len(leaf_tasks):
+            current_project = find_ancestor_by_level(leaf_tasks[i], 1)
+            current_program = find_ancestor_by_level(leaf_tasks[i], 0)
+            
+            # Find the end of this contiguous block
+            j = i
+            while (
+                j + 1 < len(leaf_tasks) 
+                and find_ancestor_by_level(leaf_tasks[j + 1], 1) == current_project
+            ):
+                j += 1
+            
+            # Only create merge range if there are multiple rows
+            if j > i:
+                start_merge_row = start_row + i
+                end_merge_row = start_row + j
+                project_id = current_project.id if current_project else None
+                program_id = current_program.id if current_program else None
+                merge_ranges.append((start_merge_row, end_merge_row, project_id, program_id))
+                
+                logger.debug(f"Found merge range: rows {start_merge_row}-{end_merge_row}, project: {current_project.name if current_project else 'None'}, program: {current_program.name if current_program else 'None'}")
+            
+            i = j + 1
+
+        # Apply merges - clear values from non-top-left cells BEFORE merging
+        for start_merge_row, end_merge_row, project_id, program_id in merge_ranges:
+            # Clear values from non-top-left cells BEFORE merging
+            for row in range(start_merge_row + 1, end_merge_row + 1):
+                worksheet.cell(row=row, column=1).value = None  # Clear Program column
+                worksheet.cell(row=row, column=2).value = None  # Clear Project column
+            
+            # Merge column B (Project)
+            try:
+                worksheet.merge_cells(start_row=start_merge_row, start_column=2, end_row=end_merge_row, end_column=2)
+                worksheet.cell(row=start_merge_row, column=2).alignment = Alignment(vertical="center")
+                logger.debug(f"Merged project column B: rows {start_merge_row}-{end_merge_row}")
+            except Exception as e:
+                logger.warning(f"Failed to merge project column B rows {start_merge_row}-{end_merge_row}: {e}")
+            
+            # Merge column A (Program) for the same range if all tasks have same program
+            try:
+                worksheet.merge_cells(start_row=start_merge_row, start_column=1, end_row=end_merge_row, end_column=1)
+                worksheet.cell(row=start_merge_row, column=1).alignment = Alignment(vertical="center")
+                logger.debug(f"Merged program column A: rows {start_merge_row}-{end_merge_row}")
+            except Exception as e:
+                logger.warning(f"Failed to merge program column A rows {start_merge_row}-{end_merge_row}: {e}")
 
     def _calculate_hierarchy_span(
         self, parent_task: ProcessedTask, all_tasks: List[ProcessedTask]

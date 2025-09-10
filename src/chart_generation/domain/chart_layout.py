@@ -24,6 +24,7 @@ class TimeUnit(str, Enum):
 
     DAY = "day"
     WEEK = "week"
+    HALF_SPRINT = "half_sprint"
     MONTH = "month"
     QUARTER = "quarter"
 
@@ -251,6 +252,9 @@ class TimelineScale:
         elif self.time_unit == TimeUnit.WEEK:
             self.major_interval_days = 30  # Monthly major grid
             self.minor_interval_days = 7  # Weekly minor grid
+        elif self.time_unit == TimeUnit.HALF_SPRINT:
+            self.major_interval_days = 28  # Sprint major grid (4 weeks)
+            self.minor_interval_days = 7   # Half-sprint minor grid (1 week)
         elif self.time_unit == TimeUnit.MONTH:
             self.major_interval_days = 90  # Quarterly major grid
             self.minor_interval_days = 30  # Monthly minor grid

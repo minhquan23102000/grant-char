@@ -28,18 +28,20 @@ class ExcelGanttWriter:
     complete Excel Gantt charts from processed project data.
     """
 
-    def __init__(self, color_scheme: ColorScheme = ColorScheme.DEFAULT):
+    def __init__(self, color_scheme: ColorScheme = ColorScheme.DEFAULT, timeline_unit: str = "day"):
         """
         Initialize Excel Gantt writer.
 
         Args:
             color_scheme: Color scheme to use for the chart
+            timeline_unit: Timeline unit for display ('day', 'week', 'half-sprint')
         """
         self.color_scheme = color_scheme
         self.color_palette = ChartColorPalette.create_scheme(color_scheme)
         self.layout_calculator = GanttChartLayoutCalculator()
+        self.timeline_unit = timeline_unit
 
-        logger.info(f"Initialized Excel Gantt writer with {color_scheme} color scheme")
+        logger.info(f"Initialized Excel Gantt writer with {color_scheme} color scheme and {timeline_unit} timeline unit")
 
     def write_gantt_chart(
         self,
@@ -66,13 +68,21 @@ class ExcelGanttWriter:
         ws = wb.active
         ws.title = "Gantt Chart"
 
+        # Convert string timeline unit to TimeUnit enum
+        time_unit_mapping = {
+            "day": TimeUnit.DAY,
+            "week": TimeUnit.WEEK,
+            "half_sprint": TimeUnit.HALF_SPRINT,
+        }
+        time_unit_enum = time_unit_mapping.get(self.timeline_unit, TimeUnit.DAY)
+        
         # Calculate layout
         dimensions, task_layouts, timeline_scale = (
             self.layout_calculator.calculate_layout(
                 tasks=tasks,
                 resources=resources,
                 timeline=project_timeline,
-                time_unit=TimeUnit.DAY,
+                time_unit=time_unit_enum,
             )
         )
 

@@ -1,0 +1,48 @@
+name: "gantt-chart-cli"
+description: "CLI Python tool for generating Excel Gantt charts from JSON data"
+version: "1.0.0"
+
+contexts:
+  - name: "CLI"
+    path: "src/cli"
+    description: "Command-line interface and user interaction"
+    dependencies: ["DataProcessing", "FileExport"]
+    
+  - name: "DataProcessing" 
+    path: "src/data_processing"
+    description: "JSON parsing, validation, and data transformation"
+    dependencies: []
+    
+  - name: "ChartGeneration"
+    path: "src/chart_generation" 
+    description: "Visual Gantt chart creation and layout"
+    dependencies: ["DataProcessing"]
+    
+  - name: "FileExport"
+    path: "src/file_export"
+    description: "Excel file generation and formatting"
+    dependencies: ["DataProcessing", "ChartGeneration"]
+
+artifact_locations:
+  decision_records: "docs/adr"
+  specifications: "docs/specs"
+  contracts: "src/contracts"
+  
+operational_rules:
+  architectural_guardrails:
+    - "Each context must implement hexagonal architecture with domain/ports/adapters"
+    - "No direct dependencies between infrastructure adapters"
+    - "All external data must be validated through Pydantic models"
+    - "All inter-context communication must use defined contracts"
+    - "All functions must have complete type annotations"
+    
+  coding_standards:
+    - "Python 3.11+ syntax and features"
+    - "Comprehensive test coverage with pytest"
+    - "Structured logging with Loguru"
+    - "Clear docstrings for all public interfaces"
+    
+  testing_requirements:
+    - "Unit tests for all domain logic"
+    - "Integration tests for context boundaries"
+    - "CLI end-to-end tests with sample data"

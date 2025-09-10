@@ -1,0 +1,110 @@
+{
+  "metadata": {
+    "name": "Website Development Project",
+    "description": "Complete website development project including design, development, and testing",
+    "start_date": "2024-01-01",
+    "end_date": "2024-01-31",
+    "created_by": "Project Manager",
+    "created_at": "2024-01-01T09:00:00"
+  },
+  "resources": [
+    {
+      "id": "designer_1",
+      "name": "Alice Designer",
+      "role": "UI/UX Designer",
+      "email": "alice.designer@company.com"
+    },
+    {
+      "id": "dev_1",
+      "name": "Bob Developer",
+      "role": "Frontend Developer", 
+      "email": "bob.dev@company.com"
+    },
+    {
+      "id": "dev_2",
+      "name": "Charlie Developer",
+      "role": "Backend Developer",
+      "email": "charlie.dev@company.com"
+    },
+    {
+      "id": "qa_1",
+      "name": "Diana Tester",
+      "role": "QA Engineer",
+      "email": "diana.qa@company.com"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "design_phase",
+      "name": "UI/UX Design",
+      "description": "Create wireframes and visual designs",
+      "start_date": "2024-01-01",
+      "end_date": "2024-01-07",
+      "status": "completed",
+      "priority": "high",
+      "progress_percent": 100,
+      "assigned_resources": ["designer_1"],
+      "dependencies": []
+    },
+    {
+      "id": "frontend_dev",
+      "name": "Frontend Development",
+      "description": "Implement frontend components and pages",
+      "start_date": "2024-01-08",
+      "end_date": "2024-01-18",
+      "status": "in_progress",
+      "priority": "high",
+      "progress_percent": 60,
+      "assigned_resources": ["dev_1"],
+      "dependencies": ["design_phase"]
+    },
+    {
+      "id": "backend_dev",
+      "name": "Backend Development",
+      "description": "Develop backend API and database",
+      "start_date": "2024-01-08",
+      "end_date": "2024-01-20",
+      "status": "in_progress", 
+      "priority": "high",
+      "progress_percent": 40,
+      "assigned_resources": ["dev_2"],
+      "dependencies": ["design_phase"]
+    },
+    {
+      "id": "integration",
+      "name": "Frontend-Backend Integration",
+      "description": "Connect frontend with backend services",
+      "start_date": "2024-01-19",
+      "end_date": "2024-01-23",
+      "status": "not_started",
+      "priority": "high", 
+      "progress_percent": 0,
+      "assigned_resources": ["dev_1", "dev_2"],
+      "dependencies": ["frontend_dev", "backend_dev"]
+    },
+    {
+      "id": "testing",
+      "name": "Quality Assurance Testing",
+      "description": "Comprehensive testing of all features",
+      "start_date": "2024-01-24",
+      "end_date": "2024-01-28",
+      "status": "not_started",
+      "priority": "medium",
+      "progress_percent": 0,
+      "assigned_resources": ["qa_1"],
+      "dependencies": ["integration"]
+    },
+    {
+      "id": "deployment",
+      "name": "Production Deployment",
+      "description": "Deploy to production environment",
+      "start_date": "2024-01-29",
+      "end_date": "2024-01-31",
+      "status": "not_started",
+      "priority": "critical",
+      "progress_percent": 0,
+      "assigned_resources": ["dev_2"],
+      "dependencies": ["testing"]
+    }
+  ]
+}

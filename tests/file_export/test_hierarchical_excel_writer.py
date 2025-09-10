@@ -187,17 +187,18 @@ class TestHierarchicalExcelGanttWriter:
             project_cell = ws.cell(row=6, column=3)  # Second task row
             task_cell = ws.cell(row=7, column=3)  # Third task row
 
-            # Program should have no indentation
-            assert program_cell.value == "Program Alpha"
+            # With leaf-only rendering, first row is the first leaf task
+            assert program_cell.value == "Task 1.1"
 
-            # Project should be indented
-            assert writer.indentation_character in project_cell.value
-            assert "Project 1" in project_cell.value
+            # Second row should be the next leaf task
+            second_task_cell = ws.cell(row=6, column=3)  # Second row, column C
+            assert second_task_cell.value == "Task 1.2"
 
-            # Task should be more indented
-            task_indentation = project_cell.value.count(writer.indentation_character)
-            sub_task_indentation = task_cell.value.count(writer.indentation_character)
-            assert sub_task_indentation > task_indentation
+            # Verify Project/Phase labels for the leaf rows
+            assert ws["A5"].value == "Program Alpha"  # Program label in column A
+            assert ws["B5"].value == "Project 1"  # Project label in column B
+            assert ws["A6"].value == "Program Alpha"  # Program label for second row
+            assert ws["B6"].value == "Project 1"  # Project label for second row
 
         finally:
             # Clean up

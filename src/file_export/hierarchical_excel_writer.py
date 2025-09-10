@@ -5,7 +5,7 @@ This module provides Excel export functionality with hierarchical indentation,
 progressive font sizing, background color alternation, and collapsible groups.
 """
 
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import List, Optional
 
@@ -287,7 +287,7 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
                 if res is None:
                     roles_or_names.append(rid)
                 else:
-                    roles_or_names.append(res.role or res.name)
+                    roles_or_names.append(res.name or res.role)
             worksheet.cell(
                 row=row_num, column=9, value=", ".join([r for r in roles_or_names if r])
             )
@@ -404,7 +404,7 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
         tasks: List[ProcessedTask],
         project_timeline: Timeline,
     ) -> None:
-        """Write timeline bars for tasks starting from column J."""
+        """Write timeline bars for tasks starting from column J using custom colors."""
         start_row = 5
         start_col = self._timeline_start_column  # Column J
 
@@ -415,34 +415,23 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
             start_day = (task.timeline.start_date - project_timeline.start_date).days
             duration = task.duration_days
 
+            # Determine base fill color with priority: custom > status > hierarchy
+            base_fill_color = self._get_task_color(task)
+
             # Fill cells for task duration
             for day in range(duration):
                 col_num = start_col + start_day + day
-                if col_num <= worksheet.max_column + 50:  # Reasonable limit
+                if col_num <= worksheet.max_column + 100:  # Reasonable limit
                     col_letter = get_column_letter(col_num)
                     cell = worksheet[f"{col_letter}{row}"]
 
-                    # Choose color based on task status and hierarchy
-                    if task.is_critical_path:
-                        fill_color = "E74C3C"  # Red for critical
-                    elif task.is_overdue:
-                        fill_color = "F39C12"  # Orange for overdue
-                    elif task.is_completed:
-                        fill_color = "27AE60"  # Green for completed
-                    else:
-                        # Use different colors based on hierarchy level
-                        if task.hierarchy_level == 0:  # Program
-                            fill_color = "2E4F99"  # Dark blue
-                        elif task.hierarchy_level == 1:  # Project
-                            fill_color = "4A90E2"  # Medium blue
-                        else:  # Task
-                            fill_color = "87CEEB"  # Light blue
-
                     cell.fill = PatternFill(
-                        start_color=fill_color, end_color=fill_color, fill_type="solid"
+                        start_color=base_fill_color,
+                        end_color=base_fill_color,
+                        fill_type="solid",
                     )
 
-                    # Add border
+                    # Add border for better visibility
                     cell.border = Border(
                         left=Side(border_style="thin"),
                         right=Side(border_style="thin"),
@@ -450,17 +439,20 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
                         bottom=Side(border_style="thin"),
                     )
 
-            # Add progress indicator if task has progress
+            # Add progress overlay if task has progress
             if task.progress_percent > 0:
                 progress_days = int(duration * task.progress_percent / 100)
+                progress_color = self._get_progress_color(base_fill_color)
+
                 for day in range(progress_days):
                     col_num = start_col + start_day + day
-                    if col_num <= worksheet.max_column + 50:
+                    if col_num <= worksheet.max_column + 100:
                         col_letter = get_column_letter(col_num)
                         cell = worksheet[f"{col_letter}{row}"]
-                        # Make progress cells darker
                         cell.fill = PatternFill(
-                            start_color="1C3A6E", end_color="1C3A6E", fill_type="solid"
+                            start_color=progress_color,
+                            end_color=progress_color,
+                            fill_type="solid",
                         )
 
         logger.debug(f"Drew timeline bars for {len(tasks)} tasks")
@@ -476,35 +468,45 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
         if not leaf_tasks:
             return
 
+        # Efficient lookup by ID
         by_id: dict[str, ProcessedTask] = {t.id: t for t in all_tasks}
 
-        def ancestor(task: ProcessedTask, level: int) -> Optional[ProcessedTask]:
-            cur = task
-            while cur is not None and getattr(cur, "hierarchy_level", 0) > level:
-                pid = getattr(cur, "parent_task_id", None)
-                cur = by_id.get(pid) if pid else None
-            return (
-                cur
-                if (cur is not None and getattr(cur, "hierarchy_level", 0) == level)
-                else None
-            )
+        def find_ancestor_by_level(
+            task: ProcessedTask, target_level: int
+        ) -> Optional[ProcessedTask]:
+            """Recursively find ancestor task at specific hierarchy level."""
+            current = task
+            while current is not None:
+                current_level = getattr(current, "hierarchy_level", 0)
+                if current_level == target_level:
+                    return current
+                if current_level < target_level:
+                    return None
+                parent_id = getattr(current, "parent_task_id", None)
+                current = by_id.get(parent_id) if parent_id else None
+            return None
 
-        for i, task in enumerate(leaf_tasks):
+        for i, leaf_task in enumerate(leaf_tasks):
             row = start_row + i
-            prog = ancestor(task, 0)
-            proj = ancestor(task, 1)
-            worksheet.cell(row=row, column=1, value=(prog.name if prog else ""))
-            worksheet.cell(row=row, column=2, value=(proj.name if proj else ""))
+            program = find_ancestor_by_level(leaf_task, 0)
+            project = find_ancestor_by_level(leaf_task, 1)
+
+            worksheet.cell(row=row, column=1, value=(program.name if program else ""))
+            worksheet.cell(row=row, column=2, value=(project.name if project else ""))
+
+            logger.debug(
+                f"Task '{leaf_task.name}' -> Program: '{program.name if program else 'None'}', Project: '{project.name if project else 'None'}'"
+            )
 
         # Optional: keep outline levels for collapsible groups
         try:
             i = 0
             while i < len(leaf_tasks):
-                proj_anc = ancestor(leaf_tasks[i], 1)
+                proj_anc = find_ancestor_by_level(leaf_tasks[i], 1)
                 j = i
                 while (
                     j + 1 < len(leaf_tasks)
-                    and ancestor(leaf_tasks[j + 1], 1) == proj_anc
+                    and find_ancestor_by_level(leaf_tasks[j + 1], 1) == proj_anc
                 ):
                     j += 1
                 top = start_row + i
@@ -679,28 +681,113 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
         hex_color = color.to_hex().lstrip("#")
         return hex_color
 
+    def _get_task_color(self, task: ProcessedTask) -> str:
+        """Get color for task with priority: custom > status > hierarchy.
+
+        Returns a hex color string without the leading '#'.
+        """
+        # Priority 1: Custom color from grant data
+        custom = getattr(task, "color", None)
+        if custom:
+            return str(custom).lstrip("#")
+
+        # Priority 2: Status-based colors
+        if getattr(task, "is_critical_path", False):
+            return "E74C3C"  # Red for critical path
+        if getattr(task, "is_overdue", False):
+            return "F39C12"  # Orange for overdue
+        if task.is_completed:
+            return "27AE60"  # Green for completed
+
+        status = (task.status or "").lower()
+        if status == "in_progress":
+            return "3498DB"  # Blue for in progress
+        if status == "not_started":
+            return "95A5A6"  # Gray for not started
+
+        # Priority 3: Hierarchy-based colors (fallback)
+        level = getattr(task, "hierarchy_level", 0)
+        if level == 0:
+            return "2E4F99"  # Program dark blue
+        if level == 1:
+            return "4A90E2"  # Project medium blue
+        return "87CEEB"  # Task light blue
+
+    def _get_progress_color(self, base_color: str) -> str:
+        """Return a darker shade (30%) of the base hex color (no '#')."""
+        try:
+            r = int(base_color[0:2], 16)
+            g = int(base_color[2:4], 16)
+            b = int(base_color[4:6], 16)
+            r = int(r * 0.7)
+            g = int(g * 0.7)
+            b = int(b * 0.7)
+            return f"{r:02X}{g:02X}{b:02X}"
+        except (ValueError, IndexError):
+            return "1C3A6E"  # Fallback dark blue
+
+    def _apply_auto_fit_column_widths(self, worksheet: Worksheet) -> None:
+        """Apply auto-fit column widths based on content length."""
+        MIN_WIDTH = 8
+        MAX_WIDTH = 50
+
+        column_configs = {
+            "A": {"min": 20, "max": 40, "name": "Project"},
+            "B": {"min": 15, "max": 35, "name": "Phase"},
+            "C": {"min": 25, "max": 50, "name": "Task Name"},
+            "D": {"min": 12, "max": 15, "name": "Start Date"},
+            "E": {"min": 12, "max": 15, "name": "End Date"},
+            "F": {"min": 10, "max": 15, "name": "Duration"},
+            "G": {"min": 10, "max": 12, "name": "Progress"},
+            "H": {"min": 12, "max": 18, "name": "Status"},
+            "I": {"min": 15, "max": 30, "name": "Resources"},
+        }
+
+        for col_letter, config in column_configs.items():
+            col_num = ord(col_letter) - ord("A") + 1
+            max_length = 0
+
+            for row in range(1, worksheet.max_row + 1):
+                cell_value = worksheet.cell(row=row, column=col_num).value
+                if cell_value is not None:
+                    if isinstance(cell_value, datetime):
+                        length = len(cell_value.strftime("%Y-%m-%d"))
+                    else:
+                        length = len(str(cell_value))
+                    max_length = max(max_length, length)
+
+            optimal_width = max_length * 1.2
+            final_width = max(config["min"], min(optimal_width, config["max"]))
+            final_width = max(MIN_WIDTH, min(final_width, MAX_WIDTH))
+
+            worksheet.column_dimensions[col_letter].width = final_width
+            logger.debug(
+                f"Column {col_letter} ({config['name']}): max_content={max_length}, width={final_width}"
+            )
+
     def _apply_hierarchical_formatting(
         self, worksheet: Worksheet, layout: HierarchicalLayout
     ) -> None:
-        """Apply overall hierarchical formatting to the worksheet."""
-        # Set column widths to accommodate indentation
-        worksheet.column_dimensions["A"].width = 35  # Wider for indented text
-        worksheet.column_dimensions["B"].width = 12
-        worksheet.column_dimensions["C"].width = 12
-        worksheet.column_dimensions["D"].width = 10
-        worksheet.column_dimensions["E"].width = 10
-        worksheet.column_dimensions["F"].width = 12
+        """Apply overall hierarchical formatting with auto-fit columns."""
+        # Auto-fit human-readable columns
+        self._apply_auto_fit_column_widths(worksheet)
 
         # Set row heights for better readability
         start_row = 5
         for i, task_layout in enumerate(layout.task_layouts):
             row_num = start_row + i
-            worksheet.row_dimensions[row_num].height = 22
+            worksheet.row_dimensions[row_num].height = 25
 
         # Freeze panes to keep headers visible
         worksheet.freeze_panes = "A5"
 
-        logger.debug(f"Applied hierarchical formatting to worksheet")
+        # Compact timeline columns (J onwards)
+        timeline_col_width = 3.5
+        for col_num in range(10, worksheet.max_column + 1):  # J onwards
+            col_letter = get_column_letter(col_num)
+            worksheet.column_dimensions[col_letter].width = timeline_col_width
+
+        logger.info("Applied hierarchical formatting with auto-fit columns")
 
     def _create_excel_outline_groups(
         self,

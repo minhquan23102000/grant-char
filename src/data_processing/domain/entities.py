@@ -104,6 +104,9 @@ class ProcessedTask:
     child_task_ids: list[str] = field(default_factory=list)
     task_type: Optional[str] = None  # Will use TaskType enum
 
+    # Visual customization
+    color: Optional[str] = None
+
     def __post_init__(self) -> None:
         """Initialize computed fields after object creation."""
         if self.effective_start_date is None:

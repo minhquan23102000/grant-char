@@ -7,17 +7,17 @@ all bounded contexts for inter-context communication.
 
 from .gantt_schema import (
     GanttData,
-    ProjectMetadata,
-    Task,
     HierarchicalTask,
+    ProjectMetadata,
     Resource,
-    TaskStatus,
+    Task,
     TaskPriority,
+    TaskStatus,
 )
 
 __all__ = [
     "GanttData",
-    "ProjectMetadata", 
+    "ProjectMetadata",
     "Task",
     "HierarchicalTask",
     "Resource",

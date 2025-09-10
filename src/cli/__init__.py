@@ -8,6 +8,6 @@ from .gantt_cli import cli, generate_gantt, validate
 
 __all__ = [
     "cli",
-    "generate_gantt", 
+    "generate_gantt",
     "validate",
 ]

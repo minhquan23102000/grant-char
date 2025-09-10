@@ -24,6 +24,10 @@ A professional command-line tool that generates Excel Gantt charts from JSON pro
 
 ## 📊 How to Generate Charts
 
+### Generate Charts From Text
+
+Please use the `EXAMPLE.SYSTEM_PROMPT.md`, for AI to generate gantt data, then save it into repo folder for generation.
+
 ### Basic Usage
 
 ```bash

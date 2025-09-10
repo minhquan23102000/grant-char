@@ -53,6 +53,7 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
         self.hierarchical_layout_calculator = HierarchicalLayoutCalculator()
         self.enable_excel_groups = enable_excel_groups
         self.indentation_character = indentation_character
+        self._timeline_start_column = 10  # Column J (1-indexed)
 
         logger.info(
             f"Initialized hierarchical Excel writer (groups: {enable_excel_groups}, indent: '{indentation_character}')"
@@ -90,7 +91,9 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
 
         # Write chart components
         self._write_chart_headers(ws, project_name, project_timeline)
-        self._write_hierarchical_task_rows(ws, hierarchical_layout, project_timeline)
+        self._write_hierarchical_task_rows_with_tasks(
+            ws, tasks, hierarchical_layout, project_timeline
+        )
         self._apply_hierarchical_formatting(ws, hierarchical_layout)
 
         # Create Excel outline groups if enabled
@@ -103,31 +106,436 @@ class HierarchicalExcelGanttWriter(ExcelGanttWriter):
         wb.save(output_path)
         logger.info(f"Successfully saved hierarchical Gantt chart to {output_path}")
 
+    def _write_chart_headers(
+        self, worksheet: Worksheet, project_name: str, timeline: Timeline
+    ) -> None:
+        """Write hierarchical chart title and column headers."""
+        # Project title
+        worksheet["A1"] = project_name
+        worksheet["A1"].font = Font(size=16, bold=True)
+        worksheet["A1"].alignment = Alignment(horizontal="center")
+
+        # Project timeline info
+        worksheet["A2"] = (
+            f"Project Timeline: {timeline.start_date} to {timeline.end_date}"
+        )
+        worksheet["A2"].font = Font(size=12)
+
+        # Hierarchical column headers
+        worksheet["A4"] = "Project"
+        worksheet["B4"] = "Phase"
+        worksheet["C4"] = "Task Name"
+        worksheet["D4"] = "Start Date"
+        worksheet["E4"] = "End Date"
+        worksheet["F4"] = "Duration"
+        worksheet["G4"] = "Progress"
+        worksheet["H4"] = "Status"
+        worksheet["I4"] = "Assigned Resources"
+
+        # Make headers bold and centered
+        for col in ["A4", "B4", "C4", "D4", "E4", "F4", "G4", "H4", "I4"]:
+            worksheet[col].font = Font(bold=True)
+            worksheet[col].alignment = Alignment(horizontal="center")
+
+        # Write timeline headers starting from column J
+        self._write_timeline_header(worksheet, timeline)
+
+    def _write_timeline_header(self, worksheet: Worksheet, timeline: Timeline) -> None:
+        """Write timeline dates across the top starting from column J."""
+        from datetime import timedelta
+
+        # Start timeline from column J (column 10)
+        start_col = self._timeline_start_column
+
+        # Add dates for each day in the timeline
+        current_date = timeline.start_date
+        col_num = start_col
+
+        while current_date <= timeline.end_date:
+            col_letter = get_column_letter(col_num)
+            worksheet[f"{col_letter}3"] = current_date.strftime("%m/%d")
+            worksheet[f"{col_letter}3"].font = Font(size=8)
+            worksheet[f"{col_letter}3"].alignment = Alignment(
+                horizontal="center", text_rotation=45
+            )
+
+            current_date += timedelta(days=1)
+            col_num += 1
+
+    def _sort_tasks_by_hierarchy(
+        self, tasks: List[ProcessedTask]
+    ) -> List[ProcessedTask]:
+        """Sort tasks by hierarchical structure: Program > Project > Phase > Task.
+
+        Args:
+            tasks: List of processed tasks with hierarchy information
+
+        Returns:
+            List of tasks sorted by hierarchical structure
+        """
+        # Group by hierarchy levels
+        programs = [t for t in tasks if t.hierarchy_level == 0]  # Programs
+        projects = [t for t in tasks if t.hierarchy_level == 1]  # Projects
+        phases = [t for t in tasks if t.hierarchy_level == 2]  # Tasks/Phases
+
+        sorted_tasks: List[ProcessedTask] = []
+
+        # Sort within each level to maintain consistent ordering
+        programs.sort(key=lambda t: t.id)
+        projects.sort(key=lambda t: t.id)
+        phases.sort(key=lambda t: t.id)
+
+        for program in programs:
+            sorted_tasks.append(program)
+
+            # Find projects under this program
+            program_projects = [p for p in projects if p.parent_task_id == program.id]
+
+            for project in program_projects:
+                sorted_tasks.append(project)
+
+                # Find phases/tasks under this project
+                project_phases = [
+                    ph for ph in phases if ph.parent_task_id == project.id
+                ]
+                sorted_tasks.extend(project_phases)
+
+        # Handle orphaned tasks (those without proper parent relationships)
+        added_task_ids = {t.id for t in sorted_tasks}
+        orphaned_tasks = [t for t in tasks if t.id not in added_task_ids]
+        if orphaned_tasks:
+            logger.warning(
+                f"Found {len(orphaned_tasks)} orphaned tasks without proper hierarchy"
+            )
+            sorted_tasks.extend(orphaned_tasks)
+
+        logger.debug(f"Sorted {len(tasks)} tasks into hierarchical order")
+        return sorted_tasks
+
+    def _write_hierarchical_task_rows_with_tasks(
+        self,
+        worksheet: Worksheet,
+        tasks: List[ProcessedTask],
+        layout: HierarchicalLayout,
+        project_timeline: Timeline,
+    ) -> None:
+        """Write task rows with hierarchical formatting using original task data."""
+        start_row = 5  # Start after headers
+
+        # Sort tasks by hierarchy
+        sorted_tasks = self._sort_tasks_by_hierarchy(tasks)
+
+        # Write data for each task
+        for i, task in enumerate(sorted_tasks):
+            row_num = start_row + i
+
+            # Task data columns C through I (task name in column C)
+            indented_name = self._calculate_indented_task_name(
+                task.name, task.hierarchy_level
+            )
+            worksheet.cell(
+                row=row_num, column=3, value=indented_name
+            )  # Task Name (Column C)
+            worksheet.cell(
+                row=row_num, column=4, value=task.timeline.start_date
+            )  # Start Date
+            worksheet.cell(
+                row=row_num, column=5, value=task.timeline.end_date
+            )  # End Date
+            worksheet.cell(
+                row=row_num, column=6, value=f"{task.duration_days} days"
+            )  # Duration
+            worksheet.cell(
+                row=row_num, column=7, value=f"{task.progress_percent}%"
+            )  # Progress
+            worksheet.cell(
+                row=row_num, column=8, value=task.status.replace("_", " ").title()
+            )  # Status
+            worksheet.cell(
+                row=row_num, column=9, value=", ".join(task.assigned_resources)
+            )  # Resources
+
+        # Draw timeline bars starting from column J
+        self._write_timeline_bars(worksheet, sorted_tasks, project_timeline)
+
+        # Create merged cells for Project and Phase columns
+        self._create_hierarchical_merged_cells(worksheet, sorted_tasks)
+
+        # Apply hierarchical formatting
+        self._apply_hierarchical_task_formatting(worksheet, sorted_tasks, layout)
+
+        logger.debug(
+            f"Wrote {len(sorted_tasks)} hierarchical task rows with complete data"
+        )
+
     def _write_hierarchical_task_rows(
         self,
         worksheet: Worksheet,
         layout: HierarchicalLayout,
         project_timeline: Timeline,
     ) -> None:
-        """Write task rows with hierarchical formatting."""
+        """Write task rows with hierarchical formatting and complete data population."""
         start_row = 5  # Start after headers
+
+        # Extract actual tasks from layout and sort hierarchically
+        tasks = [
+            task_layout.task
+            for task_layout in layout.task_layouts
+            if hasattr(task_layout, "task")
+        ]
+        if not tasks:
+            # Fallback: create tasks from layout if not available
+            logger.warning("Tasks not available in layout, using layout data only")
+            self._write_layout_based_rows(worksheet, layout, project_timeline)
+            return
+
+        # Sort tasks by hierarchy
+        sorted_tasks = self._sort_tasks_by_hierarchy(tasks)
+
+        # Write data for each task
+        for i, task in enumerate(sorted_tasks):
+            row_num = start_row + i
+
+            # Task data columns C through I (task name in column C)
+            indented_name = self._calculate_indented_task_name(
+                task.name, task.hierarchy_level
+            )
+            worksheet.cell(
+                row=row_num, column=3, value=indented_name
+            )  # Task Name (Column C)
+            worksheet.cell(
+                row=row_num, column=4, value=task.timeline.start_date
+            )  # Start Date
+            worksheet.cell(
+                row=row_num, column=5, value=task.timeline.end_date
+            )  # End Date
+            worksheet.cell(
+                row=row_num, column=6, value=f"{task.duration_days} days"
+            )  # Duration
+            worksheet.cell(
+                row=row_num, column=7, value=f"{task.progress_percent}%"
+            )  # Progress
+            worksheet.cell(
+                row=row_num, column=8, value=task.status.replace("_", " ").title()
+            )  # Status
+            worksheet.cell(
+                row=row_num, column=9, value=", ".join(task.assigned_resources)
+            )  # Resources
+
+        # Draw timeline bars starting from column J
+        self._write_timeline_bars(worksheet, sorted_tasks, project_timeline)
+
+        # Create merged cells for Project and Phase columns
+        self._create_hierarchical_merged_cells(worksheet, sorted_tasks)
+
+        # Apply hierarchical formatting
+        self._apply_hierarchical_task_formatting(worksheet, sorted_tasks, layout)
+
+        logger.debug(
+            f"Wrote {len(sorted_tasks)} hierarchical task rows with complete data"
+        )
+
+    def _write_layout_based_rows(
+        self,
+        worksheet: Worksheet,
+        layout: HierarchicalLayout,
+        project_timeline: Timeline,
+    ) -> None:
+        """Fallback method to write rows based on layout when tasks are not available."""
+        start_row = 5
 
         for i, task_layout in enumerate(layout.task_layouts):
             row_num = start_row + i
 
-            # Write task information with indentation
+            # Write task information with indentation in column C
             indented_name = self._calculate_indented_task_name(
                 task_layout.task_name, task_layout.hierarchy_level
             )
-            worksheet.cell(row=row_num, column=1, value=indented_name)
-
-            # Write other task data (reuse parent class logic for timeline data)
-            # This is a simplified version - in full implementation would integrate with timeline bars
+            worksheet.cell(row=row_num, column=3, value=indented_name)
 
             # Apply hierarchical formatting to this row
             self._apply_hierarchical_row_formatting(worksheet, task_layout, row_num)
 
-        logger.debug(f"Wrote {len(layout.task_layouts)} hierarchical task rows")
+    def _write_timeline_bars(
+        self,
+        worksheet: Worksheet,
+        tasks: List[ProcessedTask],
+        project_timeline: Timeline,
+    ) -> None:
+        """Write timeline bars for tasks starting from column J."""
+        start_row = 5
+        start_col = self._timeline_start_column  # Column J
+
+        for i, task in enumerate(tasks):
+            row = start_row + i
+
+            # Calculate task bar position and length
+            start_day = (task.timeline.start_date - project_timeline.start_date).days
+            duration = task.duration_days
+
+            # Fill cells for task duration
+            for day in range(duration):
+                col_num = start_col + start_day + day
+                if col_num <= worksheet.max_column + 50:  # Reasonable limit
+                    col_letter = get_column_letter(col_num)
+                    cell = worksheet[f"{col_letter}{row}"]
+
+                    # Choose color based on task status and hierarchy
+                    if task.is_critical_path:
+                        fill_color = "E74C3C"  # Red for critical
+                    elif task.is_overdue:
+                        fill_color = "F39C12"  # Orange for overdue
+                    elif task.is_completed:
+                        fill_color = "27AE60"  # Green for completed
+                    else:
+                        # Use different colors based on hierarchy level
+                        if task.hierarchy_level == 0:  # Program
+                            fill_color = "2E4F99"  # Dark blue
+                        elif task.hierarchy_level == 1:  # Project
+                            fill_color = "4A90E2"  # Medium blue
+                        else:  # Task
+                            fill_color = "87CEEB"  # Light blue
+
+                    cell.fill = PatternFill(
+                        start_color=fill_color, end_color=fill_color, fill_type="solid"
+                    )
+
+                    # Add border
+                    cell.border = Border(
+                        left=Side(border_style="thin"),
+                        right=Side(border_style="thin"),
+                        top=Side(border_style="thin"),
+                        bottom=Side(border_style="thin"),
+                    )
+
+            # Add progress indicator if task has progress
+            if task.progress_percent > 0:
+                progress_days = int(duration * task.progress_percent / 100)
+                for day in range(progress_days):
+                    col_num = start_col + start_day + day
+                    if col_num <= worksheet.max_column + 50:
+                        col_letter = get_column_letter(col_num)
+                        cell = worksheet[f"{col_letter}{row}"]
+                        # Make progress cells darker
+                        cell.fill = PatternFill(
+                            start_color="1C3A6E", end_color="1C3A6E", fill_type="solid"
+                        )
+
+        logger.debug(f"Drew timeline bars for {len(tasks)} tasks")
+
+    def _create_hierarchical_merged_cells(
+        self, worksheet: Worksheet, sorted_tasks: List[ProcessedTask]
+    ) -> None:
+        """Create merged cells for Project and Phase columns."""
+        current_row = 5
+
+        for task in sorted_tasks:
+            if task.hierarchy_level == 0:  # Program
+                # Calculate program span (how many rows this program spans)
+                program_span = self._calculate_hierarchy_span(task, sorted_tasks)
+                if program_span > 1:
+                    worksheet.merge_cells(
+                        f"A{current_row}:A{current_row + program_span - 1}"
+                    )
+                worksheet.cell(
+                    row=current_row, column=1, value=task.name
+                )  # Project column
+
+            elif task.hierarchy_level == 1:  # Project
+                # Calculate project span
+                project_span = self._calculate_hierarchy_span(task, sorted_tasks)
+                if project_span > 1:
+                    worksheet.merge_cells(
+                        f"B{current_row}:B{current_row + project_span - 1}"
+                    )
+                worksheet.cell(
+                    row=current_row, column=2, value=task.name
+                )  # Phase column
+
+            current_row += 1
+
+        logger.debug("Created hierarchical merged cells")
+
+    def _calculate_hierarchy_span(
+        self, parent_task: ProcessedTask, all_tasks: List[ProcessedTask]
+    ) -> int:
+        """Calculate how many rows a parent task should span."""
+        if parent_task.hierarchy_level == 0:  # Program
+            # Count all descendant tasks
+            descendants = [
+                t
+                for t in all_tasks
+                if t.hierarchy_level > 0
+                and (
+                    t.parent_task_id == parent_task.id
+                    or any(
+                        p.parent_task_id == parent_task.id
+                        for p in all_tasks
+                        if p.id == t.parent_task_id
+                    )
+                )
+            ]
+            return len(descendants) + 1  # +1 for the program itself
+
+        elif parent_task.hierarchy_level == 1:  # Project
+            # Count direct child tasks
+            children = [t for t in all_tasks if t.parent_task_id == parent_task.id]
+            return len(children) + 1  # +1 for the project itself
+
+        return 1  # Tasks don't span multiple rows
+
+    def _apply_hierarchical_task_formatting(
+        self,
+        worksheet: Worksheet,
+        tasks: List[ProcessedTask],
+        layout: HierarchicalLayout,
+    ) -> None:
+        """Apply hierarchical formatting to task rows."""
+        start_row = 5
+
+        for i, task in enumerate(tasks):
+            row_num = start_row + i
+
+            # Find corresponding layout for styling
+            task_layout = None
+            for layout_item in layout.task_layouts:
+                if layout_item.task_id == task.id:
+                    task_layout = layout_item
+                    break
+
+            if task_layout:
+                # Apply formatting to all data columns (A through I)
+                for col in range(1, 10):  # Columns A through I
+                    cell = worksheet.cell(row=row_num, column=col)
+
+                    # Set background color
+                    excel_color = self._color_to_excel_format(
+                        task_layout.background_color
+                    )
+                    cell.fill = PatternFill(
+                        start_color=excel_color,
+                        end_color=excel_color,
+                        fill_type="solid",
+                    )
+
+                    # Set font for task name column (C)
+                    if col == 3:
+                        cell.font = Font(
+                            size=task_layout.font_size,
+                            bold=(task_layout.font_weight == "bold"),
+                            name="Calibri",
+                        )
+
+                    # Apply border
+                    cell.border = Border(
+                        left=Side(border_style="thin"),
+                        right=Side(border_style="thin"),
+                        top=Side(border_style="thin"),
+                        bottom=Side(border_style="thin"),
+                    )
+
+                    # Apply alignment
+                    cell.alignment = Alignment(horizontal="left", vertical="center")
 
     def _calculate_indented_task_name(self, task_name: str, level: int) -> str:
         """

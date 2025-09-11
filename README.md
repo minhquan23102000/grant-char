@@ -2,6 +2,9 @@
 
 A professional command-line tool that generates Excel Gantt charts from JSON project data with **hierarchical project structure support** and **half-sprint timeline grouping**.
 
+# Demo
+<img width="1697" height="594" alt="Image" src="https://github.com/user-attachments/assets/673182aa-5c58-4df9-94c9-006425270714" />
+
 ## 🚀 Quick Start
 
 ### Installation
